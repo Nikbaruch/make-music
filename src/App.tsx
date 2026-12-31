@@ -244,12 +244,14 @@ export default function App() {
           } else {
             setNotes([...notes.filter((n) => n.track !== 'melody'), ...llmRes.notes]);
           }
-          flashToast(`AI · ${llmRes.title ?? mode.toUpperCase()}`);
+          flashToast(`AI·ABC · ${llmRes.title ?? mode.toUpperCase()} (${llmRes.notes.length}N)`);
           return;
         }
+        flashToast('AI ABC VIDE → FALLBACK MONO');
       } catch (err) {
         setEngineStatus('ready');
         console.warn('[WebLLM] fallback to structured mono engine:', err);
+        flashToast('AI ERR → FALLBACK MONO');
       }
     }
 

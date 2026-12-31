@@ -1,14 +1,7 @@
 import { CreateWebWorkerMLCEngine, type MLCEngineInterface } from '@mlc-ai/web-llm';
 import LLMWorker from '../workers/webllm.worker?worker';
-import { enforceMonophonic } from './monoEngine';
-import {
-  createNoteId,
-  midiToTrackerNote,
-  NOTE_NAMES,
-  SCALES,
-  TRACK_PITCH_RANGES,
-  trackerNoteToMidi,
-} from './musicTheory';
+import { notesToAbc, parseAbcToNotes } from './abcCodec';
+import { NOTE_NAMES, SCALES } from './musicTheory';
 import type {
   GenerationMode,
   LLMModelPreset,
@@ -69,15 +62,18 @@ export async function clearBrowserModelCache(): Promise<void> {
     loadedModelId = null;
   }
 
-  // Clear Cache Storage (WebLLM stores model shards & WASM here)
   if (typeof caches !== 'undefined') {
     const keys = await caches.keys();
     await Promise.all(keys.map((k) => caches.delete(k)));
   }
 
-  // Clear IndexedDB databases (WebLLM metadata + any legacy ONNX cache)
   if (typeof indexedDB !== 'undefined') {
-    const dbNames = new Set<string>(['khaos-midi-onnx-cache', 'webllm/config', 'webllm/model', 'webllm/wasm']);
+    const dbNames = new Set<string>([
+      'khaos-midi-onnx-cache',
+      'webllm/config',
+      'webllm/model',
+      'webllm/wasm',
+    ]);
     if (typeof indexedDB.databases === 'function') {
       try {
         const dbs = await indexedDB.databases();
@@ -142,47 +138,35 @@ export interface LLMComposeResult {
   title?: string;
   bpm?: number;
   notes: NoteEvent[];
+  abc: string;
 }
 
-function parseNotePitch(raw: unknown): number | null {
-  if (typeof raw === 'number' && Number.isFinite(raw)) {
-    return raw >= 12 && raw <= 108 ? Math.round(raw) : null;
-  }
-  if (typeof raw === 'string') {
-    const cleaned = raw.trim().replace(/^([A-Ga-g][#b]?)(-?\d)$/, '$1$2');
-    const direct = trackerNoteToMidi(cleaned);
-    if (direct !== null) return direct;
-    // Handle "C4" without hyphen
-    const m = cleaned.toUpperCase().match(/^([A-G])([#B]?)(-?\d)$/);
-    if (m) {
-      const base: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-      let pc = base[m[1]];
-      if (m[2] === '#') pc += 1;
-      else if (m[2] === 'B') pc -= 1;
-      const oct = parseInt(m[3], 10);
-      const midi = (oct + 1) * 12 + pc;
-      return midi >= 12 && midi <= 108 ? midi : null;
-    }
-  }
-  return null;
-}
+const ABC_SYSTEM_PROMPT = `You are a skilled monophonic music composer who writes ONLY valid ABC notation.
+Rules:
+- Output ONLY the ABC notation block starting with X:1. NO explanations, NO prose, NO markdown fences.
+- Strictly MONOPHONIC (single voice, no chords like [CEG]).
+- Always include headers: X:1, T:, M:4/4, L:1/8, Q:1/4=BPM, K:Key.
+- Every 4/4 bar MUST sum to 8 eighth-notes (with L:1/8). Use barlines "|" cleanly.
+- Write catchy, musical phrases with motif repetition (A - A' - B - A), clear contour, and natural rests (z).
+- If asked for a famous tune, faithfully transcribe its recognizable main melody monophonically.
 
-function extractJsonObject(text: string): Record<string, unknown> | null {
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start === -1 || end <= start) return null;
-  const slice = text.slice(start, end + 1);
-  try {
-    return JSON.parse(slice) as Record<string, unknown>;
-  } catch {
-    // Strip trailing commas if small LLM added them
-    try {
-      return JSON.parse(slice.replace(/,\s*([}\]])/g, '$1')) as Record<string, unknown>;
-    } catch {
-      return null;
-    }
-  }
-}
+Example 1 (melody):
+X:1
+T:Dark Synth Hook
+M:4/4
+L:1/8
+Q:1/4=124
+K:Dm
+| D2 FA G2 FE | D2 FA c2 A2 | B2 AG A2 GF | E2 FG D4 |
+
+Example 2 (bassline in low octave with commas):
+X:1
+T:Bass Match
+M:4/4
+L:1/8
+Q:1/4=124
+K:Dm
+| D,2 D,2 A,,2 D,2 | F,2 F,2 C,2 F,2 | G,2 G,2 D,2 G,2 | A,2 G,2 D,4 |`;
 
 export async function composeWithWebLLM(options: {
   prompt: string;
@@ -201,91 +185,65 @@ export async function composeWithWebLLM(options: {
       : options.mode === 'match_voice'
         ? 'voice'
         : 'melody';
-  const [minP, maxP] = TRACK_PITCH_RANGES[targetRole];
-  const keyName = `${NOTE_NAMES[options.rootPc]} ${SCALES[options.scaleId].label}`;
 
-  const melodyContext = options.existingMelody
-    .slice(0, options.totalSteps > 64 ? 64 : 32)
-    .map((n) => [n.step, midiToTrackerNote(n.pitch).replace('-', ''), n.durationSteps]);
+  const bars = Math.max(2, Math.round(options.totalSteps / 16));
+  const keySuffix = SCALES[options.scaleId].isMinor ? 'm' : '';
+  const keyAbc = `${NOTE_NAMES[options.rootPc]}${keySuffix}`;
 
-  const systemPrompt = [
-    'You are a precise monophonic music tracker composer.',
-    'Output ONLY valid JSON with NO markdown and NO commentary:',
-    '{"title":"short name","bpm":120,"notes":[[step,"D4",dur],...]}',
-    `Grid: 16th-note steps from 0 to ${options.totalSteps - 1} (16 steps = 1 bar).`,
-    'Rules:',
-    '- Strictly MONOPHONIC: never put two notes on the same step, no overlapping durations.',
-    '- Write real, catchy, musical phrases with clear rhythm and natural rests.',
-    '- If the user names a famous song/theme, faithfully transcribe its recognizable main melody adapted monophonically.',
-    '- Keep notes clean, melodious, and never random.',
-  ].join('\n');
+  const melodyAbc =
+    options.existingMelody.length > 0
+      ? notesToAbc({
+          notes: options.existingMelody,
+          title: 'Current Melody',
+          bpm: options.bpm,
+          rootPc: options.rootPc,
+          scaleId: options.scaleId,
+          totalSteps: Math.min(options.totalSteps, 128),
+        })
+      : '';
 
   let userPrompt = '';
+  let temp = 0.55;
+
   if (options.mode === 'melody') {
-    userPrompt = `Compose a strictly monophonic lead melody (octaves 4-5, MIDI ${minP}-${maxP}) in ${keyName} around ${options.bpm} BPM for: "${options.prompt}". Return 16 to 36 clean notes across steps 0..${options.totalSteps - 1}.`;
+    userPrompt = `Write a ${bars}-bar strictly monophonic melody in ABC notation (M:4/4, L:1/8, Q:1/4=${options.bpm}, K:${keyAbc}) for: "${options.prompt}". Make it melodious, memorable, and faithful if a known song is mentioned.`;
+    temp = 0.5;
   } else if (options.mode === 'match_bass') {
-    userPrompt = `Given this melody [[step,note,dur],...]: ${JSON.stringify(melodyContext)} in ${keyName}, compose a matching strictly monophonic BASSLINE (octaves 2-3, MIDI ${minP}-${maxP}) aligned to its chord changes. Hint: "${options.prompt}".`;
+    userPrompt = `Given this melody in ABC notation:\n${melodyAbc}\n\nWrite a matching ${bars}-bar strictly monophonic BASSLINE in ABC notation (M:4/4, L:1/8, K:${keyAbc}) using low octaves (C, D, E, F, G, A, B,). Align chord roots bar-by-bar with the melody. Style hint: "${options.prompt}".`;
+    temp = 0.35;
   } else if (options.mode === 'match_voice') {
-    userPrompt = `Given this melody [[step,note,dur],...]: ${JSON.stringify(melodyContext)} in ${keyName}, compose a matching strictly monophonic HARMONY / COUNTER-MELODY VOICE (octaves 3-5, MIDI ${minP}-${maxP}, 3rds/6ths, smooth motion). Hint: "${options.prompt}".`;
+    userPrompt = `Given this melody in ABC notation:\n${melodyAbc}\n\nWrite a matching ${bars}-bar strictly monophonic HARMONY / COUNTER-MELODY VOICE in ABC notation (M:4/4, L:1/8, K:${keyAbc}), mostly 3rds or 6ths away from the melody with smooth voice-leading. Style hint: "${options.prompt}".`;
+    temp = 0.4;
   } else {
-    userPrompt = `Create a recognizable musical VARIATION of this melody: ${JSON.stringify(melodyContext)} in ${keyName}. Keep the theme recognizable but vary rhythm or bars 3-4. Hint: "${options.prompt}".`;
+    userPrompt = `Given this melody in ABC notation:\n${melodyAbc}\n\nWrite a ${bars}-bar musical VARIATION in ABC notation (M:4/4, L:1/8, Q:1/4=${options.bpm}, K:${keyAbc}). Keep the core theme recognizable in bars 1-2 and evolve the rhythm or phrase ending in later bars. Hint: "${options.prompt}".`;
+    temp = 0.6;
   }
 
   const reply = await engine.chat.completions.create({
     messages: [
-      { role: 'system', content: systemPrompt },
+      { role: 'system', content: ABC_SYSTEM_PROMPT },
       { role: 'user', content: userPrompt },
     ],
-    temperature: 0.45,
-    max_tokens: options.totalSteps > 64 ? 1200 : 720,
+    temperature: temp,
+    top_p: 0.9,
+    max_tokens: bars >= 8 ? 520 : 280,
     stream: false,
   });
 
   const rawText = reply.choices?.[0]?.message?.content ?? '';
-  const parsed = extractJsonObject(rawText);
-  if (!parsed || !Array.isArray(parsed.notes)) return null;
+  const parsed = parseAbcToNotes(rawText, {
+    trackRole: targetRole,
+    totalSteps: options.totalSteps,
+    fallbackRootPc: options.rootPc,
+    fallbackScaleId: options.scaleId,
+  });
 
-  const channel = targetRole === 'melody' ? 0 : targetRole === 'bass' ? 1 : 2;
-  const rawNotes: NoteEvent[] = [];
-
-  for (const item of parsed.notes) {
-    if (!Array.isArray(item) || item.length < 2) continue;
-    const step = Math.round(Number(item[0]));
-    if (!Number.isFinite(step) || step < 0 || step >= options.totalSteps) continue;
-
-    let pitch = parseNotePitch(item[1]);
-    if (pitch === null) continue;
-    while (pitch < minP) pitch += 12;
-    while (pitch > maxP) pitch -= 12;
-
-    const dur = Math.max(1, Math.min(16, Math.round(Number(item[2] ?? 2)) || 2));
-    rawNotes.push({
-      id: createNoteId(targetRole.slice(0, 3)),
-      track: targetRole,
-      channel,
-      pitch,
-      velocity: step % 4 === 0 ? 108 : 96,
-      step,
-      durationSteps: dur,
-    });
-  }
-
-  const clean = enforceMonophonic(
-    rawNotes,
-    options.totalSteps,
-    targetRole === 'bass' ? 'lowest' : 'highest'
-  );
-
-  if (clean.length < 4) return null;
-
-  const parsedBpm =
-    typeof parsed.bpm === 'number' && parsed.bpm >= 55 && parsed.bpm <= 220
-      ? Math.round(parsed.bpm)
-      : undefined;
+  if (parsed.notes.length < 4) return null;
 
   return {
-    title: typeof parsed.title === 'string' ? parsed.title.slice(0, 32) : undefined,
-    bpm: parsedBpm,
-    notes: clean,
+    title: parsed.title,
+    bpm: parsed.bpm,
+    notes: parsed.notes,
+    abc: parsed.cleanedAbc,
   };
 }

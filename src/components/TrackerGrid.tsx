@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { notesToAbc } from '../lib/abcCodec';
 import { exportTrackerASCII, exportTrackerTable } from '../lib/midiCodec';
 import {
   getScalePitchClasses,
@@ -59,7 +60,7 @@ export const TrackerGrid: React.FC<TrackerGridProps> = ({
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState('');
   const [punchOctave, setPunchOctave] = useState(4);
-  const [rawFormat, setRawFormat] = useState<'ascii' | 'csv' | 'tsv'>('ascii');
+  const [rawFormat, setRawFormat] = useState<'abc' | 'ascii' | 'csv' | 'tsv'>('abc');
   const activeRowRef = useRef<HTMLTableRowElement | null>(null);
 
   const noteMap = useMemo(() => {
@@ -145,10 +146,20 @@ export const TrackerGrid: React.FC<TrackerGridProps> = ({
 
   const rawText = useMemo(() => {
     if (view !== 'raw') return '';
+    if (rawFormat === 'abc') {
+      return notesToAbc({
+        notes: notes.filter((n) => n.track === selectedRole),
+        title: `KHAOS ${tracks[selectedRole].label}`,
+        bpm,
+        rootPc,
+        scaleId,
+        totalSteps,
+      });
+    }
     if (rawFormat === 'csv') return exportTrackerTable(notes, totalSteps, tracks, bpm, ',');
     if (rawFormat === 'tsv') return exportTrackerTable(notes, totalSteps, tracks, bpm, '\t');
     return exportTrackerASCII(notes, totalSteps, tracks, bpm);
-  }, [view, rawFormat, notes, totalSteps, tracks, bpm]);
+  }, [view, rawFormat, notes, totalSteps, tracks, bpm, rootPc, scaleId, selectedRole]);
 
   const scalePcs = useMemo(() => getScalePitchClasses(rootPc, scaleId), [rootPc, scaleId]);
 
@@ -451,7 +462,7 @@ export const TrackerGrid: React.FC<TrackerGridProps> = ({
       {view === 'raw' && (
         <div className="flex-1 flex flex-col p-1.5 gap-1.5 bg-[#0a0f18]">
           <div className="flex items-center gap-1">
-            {(['ascii', 'csv', 'tsv'] as const).map((fmt) => (
+            {(['abc', 'ascii', 'csv', 'tsv'] as const).map((fmt) => (
               <button
                 key={fmt}
                 onClick={() => setRawFormat(fmt)}
