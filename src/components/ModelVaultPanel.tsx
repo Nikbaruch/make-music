@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_OPENROUTER_URL,
+  fetchLiveOpenRouterModels,
   getStorageUsageBytes,
+  type LiveOpenRouterModel,
   LOCAL_OLLAMA_URL,
   OPENROUTER_PRESETS,
   type OpenRouterConfig,
@@ -37,6 +39,8 @@ export const ModelVaultPanel: React.FC<ModelVaultPanelProps> = ({
   const [testMsg, setTestMsg] = useState<string | null>(null);
   const [usageBytes, setUsageBytes] = useState(0);
   const [clearing, setClearing] = useState(false);
+  const [liveModels, setLiveModels] = useState<LiveOpenRouterModel[]>([]);
+  const [filter, setFilter] = useState('');
 
   useEffect(() => {
     if (!open) return;
@@ -44,8 +48,22 @@ export const ModelVaultPanel: React.FC<ModelVaultPanelProps> = ({
     setModel(config.model);
     setBaseUrl(config.baseUrl);
     setTestMsg(null);
+    setFilter('');
     getStorageUsageBytes().then(setUsageBytes);
-  }, [open, config]);
+    if (liveModels.length === 0) {
+      fetchLiveOpenRouterModels()
+        .then(setLiveModels)
+        .catch(() => {});
+    }
+  }, [open, config, liveModels.length]);
+
+  const filteredLive = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return [];
+    return liveModels
+      .filter((m) => m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q))
+      .slice(0, 8);
+  }, [filter, liveModels]);
 
   if (!open) return null;
 
@@ -54,7 +72,7 @@ export const ModelVaultPanel: React.FC<ModelVaultPanelProps> = ({
   const handleSave = () => {
     onSaveConfig({
       apiKey: apiKey.trim(),
-      model: model.trim() || 'google/gemini-2.5-flash',
+      model: model.trim() || OPENROUTER_PRESETS[0].id,
       baseUrl: baseUrl.trim() || DEFAULT_OPENROUTER_URL,
     });
     onClose();
@@ -63,7 +81,7 @@ export const ModelVaultPanel: React.FC<ModelVaultPanelProps> = ({
   const handleTest = async () => {
     const nextCfg: OpenRouterConfig = {
       apiKey: apiKey.trim(),
-      model: model.trim() || 'google/gemini-2.5-flash',
+      model: model.trim() || OPENROUTER_PRESETS[0].id,
       baseUrl: baseUrl.trim() || DEFAULT_OPENROUTER_URL,
     };
     onSaveConfig(nextCfg);
@@ -91,8 +109,7 @@ export const ModelVaultPanel: React.FC<ModelVaultPanelProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3">
-      <div className="w-full max-w-lg ft-panel p-2 space-y-2 text-[11px]">
-        {/* Header */}
+      <div className="w-full max-w-lg ft-panel p-2 space-y-2 text-[11px] max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between ft-well px-2 py-1">
           <span className="font-pixel text-xs text-[#ccff00]">OPENROUTER // AI CONFIG</span>
           <button onClick={onClose} className="ft-btn w-6 h-5 text-[10px] font-bold">
@@ -100,12 +117,11 @@ export const ModelVaultPanel: React.FC<ModelVaultPanelProps> = ({
           </button>
         </div>
 
-        {/* Provider Switch: OpenRouter vs Local Ollama */}
         <div className="flex items-center gap-1">
           <button
             onClick={() => {
               setBaseUrl(DEFAULT_OPENROUTER_URL);
-              if (!model.includes('/')) setModel('google/gemini-2.5-flash');
+              if (!model.includes('/')) setModel(OPENROUTER_PRESETS[0].id);
             }}
             className={`ft-btn flex-1 h-6 text-[10px] font-bold uppercase ${
               !isLocal ? 'ft-btn-lime ft-btn-down' : ''
@@ -126,12 +142,11 @@ export const ModelVaultPanel: React.FC<ModelVaultPanelProps> = ({
           </button>
         </div>
 
-        {/* API Key Input */}
         {!isLocal && (
           <div className="ft-well p-2 space-y-1">
             <div className="flex items-center justify-between text-[10px]">
               <span className="text-[#ccff00] font-bold">CLÉ API OPENROUTER</span>
-              <span className="text-[#7c94bf]">Stockée uniquement en localStorage</span>
+              <span className="text-[#7c94bf]">localStorage uniquement</span>
             </div>
             <div className="flex items-center gap-1">
               <input
@@ -152,11 +167,12 @@ export const ModelVaultPanel: React.FC<ModelVaultPanelProps> = ({
           </div>
         )}
 
-        {/* Model Selector (Presets + Free Custom Slug) */}
         <div className="ft-well p-2 space-y-1.5">
           <div className="flex items-center justify-between text-[10px]">
-            <span className="text-[#00f0ff] font-bold">MODÈLE</span>
-            <span className="text-[#7c94bf]">Clique ou tape n’importe quel ID OpenRouter</span>
+            <span className="text-[#00f0ff] font-bold">MODÈLE ACTIF</span>
+            {liveModels.length > 0 && !isLocal && (
+              <span className="text-[#7c94bf]">{liveModels.length} modèles live</span>
+            )}
           </div>
 
           {!isLocal && (
@@ -181,9 +197,40 @@ export const ModelVaultPanel: React.FC<ModelVaultPanelProps> = ({
             type="text"
             value={model}
             onChange={(e) => setModel(e.target.value)}
-            placeholder="ex: anthropic/claude-sonnet-4.5"
+            placeholder="ex: anthropic/claude-sonnet-5.6"
             className="w-full bg-[#0a0f18] border border-[#3a4d70] px-2 py-1 text-xs text-[#ffe94a] font-bold focus:outline-none focus:border-[#00f0ff] select-text"
           />
+
+          {/* Live OpenRouter Search */}
+          {!isLocal && liveModels.length > 0 && (
+            <div className="space-y-1">
+              <input
+                type="text"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="Rechercher un autre modèle live (claude, gemini, gpt, free...)"
+                className="w-full bg-[#060910] border border-[#2a3854] px-2 py-1 text-[10px] text-[#cfe0ff] focus:outline-none focus:border-[#ccff00] select-text"
+              />
+              {filteredLive.length > 0 && (
+                <div className="max-h-32 overflow-y-auto border border-[#2c3b59] bg-black divide-y divide-[#172033]">
+                  {filteredLive.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setModel(m.id);
+                        setFilter('');
+                      }}
+                      className="w-full px-2 py-1 text-left text-[10px] hover:bg-[#1f2c47] flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span className="text-[#dce7ff] truncate">{m.id}</span>
+                      <span className="text-[#ffe94a] shrink-0">{m.priceLabel}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {isLocal && (
             <input
@@ -196,10 +243,9 @@ export const ModelVaultPanel: React.FC<ModelVaultPanelProps> = ({
           )}
         </div>
 
-        {/* Test Status + Actions */}
         {testMsg && (
           <div
-            className={`ft-well px-2 py-1 text-[10px] font-bold ${
+            className={`ft-well px-2 py-1 text-[10px] font-bold break-words ${
               testMsg.startsWith('✓') ? 'text-[#ccff00]' : 'text-[#ff5c93]'
             }`}
           >
@@ -226,7 +272,6 @@ export const ModelVaultPanel: React.FC<ModelVaultPanelProps> = ({
           </button>
         </div>
 
-        {/* Legacy Browser Cache Cleanup */}
         {usageBytes > 100_000 && (
           <div className="ft-well px-2 py-1 flex items-center justify-between gap-2">
             <span className="text-[10px] text-[#9eb6e0]">

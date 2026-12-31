@@ -126,9 +126,9 @@ export const DEFAULT_TRACKS: Record<TrackRole, TrackConfig> = {
 };
 
 export const TRACK_PITCH_RANGES: Record<TrackRole, [number, number]> = {
-  melody: [55, 86],
-  bass: [28, 52],
-  voice: [52, 79],
+  melody: [48, 96],
+  bass: [24, 55],
+  voice: [48, 84],
 };
 
 export function midiToTrackerNote(pitch: number): string {
