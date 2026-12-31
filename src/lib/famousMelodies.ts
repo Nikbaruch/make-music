@@ -369,19 +369,23 @@ export function renderFamousMelody(
   const effectiveRoot = targetRootPc ?? song.rootPc;
   const baseMidi = (song.baseOctave + 1) * 12 + effectiveRoot;
   const notes: NoteEvent[] = [];
+  const phraseLen = 64;
 
-  for (const [step, semitone, dur, vel] of song.notes) {
-    if (step >= totalSteps) continue;
-    const pitch = Math.max(48, Math.min(92, baseMidi + semitone));
-    notes.push({
-      id: createNoteId('mel'),
-      track: 'melody',
-      channel: 0,
-      pitch,
-      velocity: vel ?? 104,
-      step,
-      durationSteps: Math.max(1, Math.min(totalSteps - step, dur)),
-    });
+  for (let offset = 0; offset < totalSteps; offset += phraseLen) {
+    for (const [step, semitone, dur, vel] of song.notes) {
+      const absStep = offset + step;
+      if (absStep >= totalSteps) continue;
+      const pitch = Math.max(48, Math.min(92, baseMidi + semitone));
+      notes.push({
+        id: createNoteId('mel'),
+        track: 'melody',
+        channel: 0,
+        pitch,
+        velocity: vel ?? 104,
+        step: absStep,
+        durationSteps: Math.max(1, Math.min(totalSteps - absStep, dur)),
+      });
+    }
   }
   return notes;
 }

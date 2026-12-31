@@ -1,5 +1,9 @@
-import React from 'react';
-import { isWebGPUAvailable, WEBLLM_PRESETS } from '../lib/webllmClient';
+import React, { useEffect, useState } from 'react';
+import {
+  getStorageUsageBytes,
+  isWebGPUAvailable,
+  WEBLLM_PRESETS,
+} from '../lib/webllmClient';
 import type { EngineStatus } from '../lib/types';
 
 interface ModelVaultPanelProps {
@@ -10,6 +14,13 @@ interface ModelVaultPanelProps {
   progress: number;
   loadedModelId: string | null;
   onLoadModel: (modelId: string) => void;
+  onClearCache: () => Promise<void>;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} Go`;
+  if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} Mo`;
+  return `${Math.round(bytes / 1024)} Ko`;
 }
 
 export const ModelVaultPanel: React.FC<ModelVaultPanelProps> = ({
@@ -20,10 +31,30 @@ export const ModelVaultPanel: React.FC<ModelVaultPanelProps> = ({
   progress,
   loadedModelId,
   onLoadModel,
+  onClearCache,
 }) => {
+  const [usageBytes, setUsageBytes] = useState<number>(0);
+  const [clearing, setClearing] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    getStorageUsageBytes().then(setUsageBytes);
+  }, [open, status]);
+
   if (!open) return null;
   const webgpu = isWebGPUAvailable();
   const isLoading = status === 'loading';
+
+  const handleClear = async () => {
+    setClearing(true);
+    try {
+      await onClearCache();
+      const after = await getStorageUsageBytes();
+      setUsageBytes(after);
+    } finally {
+      setClearing(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3">
@@ -63,7 +94,7 @@ export const ModelVaultPanel: React.FC<ModelVaultPanelProps> = ({
                   <span className="text-[#00f0ff] text-[9px]">{preset.tag}</span>
                 </div>
                 <button
-                  disabled={isLoading || !webgpu}
+                  disabled={isLoading || clearing || !webgpu}
                   onClick={() => onLoadModel(preset.id)}
                   className={`ft-btn px-2.5 h-6 text-[10px] font-bold uppercase ${
                     active ? 'ft-btn-cyan ft-btn-down' : 'ft-btn-lime'
@@ -74,6 +105,20 @@ export const ModelVaultPanel: React.FC<ModelVaultPanelProps> = ({
               </div>
             );
           })}
+        </div>
+
+        {/* Storage Usage + CLR CACHE */}
+        <div className="ft-well px-2 py-1.5 flex items-center justify-between gap-2">
+          <span className="text-[10px] text-[#9eb6e0]">
+            CACHE: <strong className="text-[#ffe94a]">{formatBytes(usageBytes)}</strong>
+          </span>
+          <button
+            disabled={isLoading || clearing}
+            onClick={handleClear}
+            className="ft-btn ft-btn-magenta px-2.5 h-6 text-[10px] font-bold uppercase"
+          >
+            {clearing ? '...' : 'CLR CACHE'}
+          </button>
         </div>
 
         <div className="text-[9px] text-[#8fa7d4] px-1">

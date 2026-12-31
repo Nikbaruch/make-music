@@ -15,6 +15,8 @@ interface FT2TopDeckProps {
   title: string;
   bpm: number;
   onChangeBpm: (v: number) => void;
+  totalSteps: number;
+  onChangeTotalSteps: (v: number) => void;
   rootPc: number;
   onShiftRoot: (delta: 1 | -1) => void;
   scaleId: ScaleId;
@@ -40,11 +42,14 @@ interface FT2TopDeckProps {
 }
 
 const ROLES: TrackRole[] = ['melody', 'bass', 'voice'];
+const STEP_PRESETS = [32, 64, 128, 256];
 
 export const FT2TopDeck: React.FC<FT2TopDeckProps> = ({
   title,
   bpm,
   onChangeBpm,
+  totalSteps,
+  onChangeTotalSteps,
   rootPc,
   onShiftRoot,
   scaleId,
@@ -174,6 +179,32 @@ export const FT2TopDeck: React.FC<FT2TopDeckProps> = ({
           </button>
           <button
             onClick={() => onChangeBpm(Math.max(60, bpm - 4))}
+            className="ft-btn w-5 h-5 text-[9px]"
+          >
+            ▼
+          </button>
+        </div>
+
+        {/* Pattern Length (32 / 64 / 128 / 256 steps) */}
+        <div className="ft-well px-1.5 py-0.5 flex items-center gap-1" title="Longueur de la pattern (lignes)">
+          <span className="text-[#8ba4cf] text-[10px]">LEN</span>
+          <span className="text-[#00f0ff] font-extrabold w-7 text-right">{totalSteps}</span>
+          <button
+            onClick={() => {
+              const i = STEP_PRESETS.indexOf(totalSteps);
+              onChangeTotalSteps(STEP_PRESETS[Math.min(STEP_PRESETS.length - 1, i === -1 ? 1 : i + 1)]);
+            }}
+            disabled={totalSteps >= 256}
+            className="ft-btn w-5 h-5 text-[9px]"
+          >
+            ▲
+          </button>
+          <button
+            onClick={() => {
+              const i = STEP_PRESETS.indexOf(totalSteps);
+              onChangeTotalSteps(STEP_PRESETS[Math.max(0, i === -1 ? 1 : i - 1)]);
+            }}
+            disabled={totalSteps <= 32}
             className="ft-btn w-5 h-5 text-[9px]"
           >
             ▼

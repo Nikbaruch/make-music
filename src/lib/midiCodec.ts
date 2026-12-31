@@ -129,9 +129,9 @@ export function importMidiFromBuffer(buffer: ArrayBuffer, maxSteps = 64): Import
   // Enforce clean monophonic Skyline reduction on all tracks!
   const monoNotes = enforceAllMonophonic(rawNotes, maxSteps);
   const maxStep = monoNotes.reduce((m, n) => Math.max(m, n.step + n.durationSteps), 32);
-  const totalSteps = maxStep <= 32 ? 32 : 64;
+  const totalSteps = maxStep <= 32 ? 32 : maxStep <= 64 ? 64 : maxStep <= 128 ? 128 : 256;
 
-  return { notes: monoNotes, bpm, totalSteps, programs };
+  return { notes: monoNotes, bpm, totalSteps: Math.min(maxSteps, totalSteps), programs };
 }
 
 function hex2(v: number): string {

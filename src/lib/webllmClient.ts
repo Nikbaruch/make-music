@@ -49,6 +49,63 @@ export function isWebGPUAvailable(): boolean {
   return typeof navigator !== 'undefined' && 'gpu' in navigator;
 }
 
+export async function getStorageUsageBytes(): Promise<number> {
+  try {
+    const est = await navigator.storage?.estimate?.();
+    return est?.usage ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function clearBrowserModelCache(): Promise<void> {
+  if (engine) {
+    try {
+      await engine.unload();
+    } catch {
+      // ignore
+    }
+    engine = null;
+    loadedModelId = null;
+  }
+
+  // Clear Cache Storage (WebLLM stores model shards & WASM here)
+  if (typeof caches !== 'undefined') {
+    const keys = await caches.keys();
+    await Promise.all(keys.map((k) => caches.delete(k)));
+  }
+
+  // Clear IndexedDB databases (WebLLM metadata + any legacy ONNX cache)
+  if (typeof indexedDB !== 'undefined') {
+    const dbNames = new Set<string>(['khaos-midi-onnx-cache', 'webllm/config', 'webllm/model', 'webllm/wasm']);
+    if (typeof indexedDB.databases === 'function') {
+      try {
+        const dbs = await indexedDB.databases();
+        for (const db of dbs) {
+          if (db.name) dbNames.add(db.name);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    await Promise.all(
+      Array.from(dbNames).map(
+        (name) =>
+          new Promise<void>((resolve) => {
+            try {
+              const req = indexedDB.deleteDatabase(name);
+              req.onsuccess = () => resolve();
+              req.onerror = () => resolve();
+              req.onblocked = () => resolve();
+            } catch {
+              resolve();
+            }
+          })
+      )
+    );
+  }
+}
+
 export async function loadWebLLMModel(
   modelId: string,
   onProgress: (pct: number, text: string) => void
@@ -148,7 +205,7 @@ export async function composeWithWebLLM(options: {
   const keyName = `${NOTE_NAMES[options.rootPc]} ${SCALES[options.scaleId].label}`;
 
   const melodyContext = options.existingMelody
-    .slice(0, 32)
+    .slice(0, options.totalSteps > 64 ? 64 : 32)
     .map((n) => [n.step, midiToTrackerNote(n.pitch).replace('-', ''), n.durationSteps]);
 
   const systemPrompt = [
@@ -180,7 +237,7 @@ export async function composeWithWebLLM(options: {
       { role: 'user', content: userPrompt },
     ],
     temperature: 0.45,
-    max_tokens: 720,
+    max_tokens: options.totalSteps > 64 ? 1200 : 720,
     stream: false,
   });
 

@@ -26,6 +26,7 @@ import {
 import { parseMusicPrompt } from './lib/promptParser';
 import { synthEngine } from './lib/synthEngine';
 import {
+  clearBrowserModelCache,
   composeWithWebLLM,
   loadWebLLMModel,
   WEBLLM_PRESETS,
@@ -365,9 +366,31 @@ export default function App() {
     });
   };
 
+  const handleClearCache = async () => {
+    await clearBrowserModelCache();
+    setLoadedModelId(null);
+    setEngineStatus('unloaded');
+    setLoadProgress(0);
+    setStatusText('Cache vidé · Prêt à charger un modèle');
+    flashToast('CACHE VIDÉ');
+  };
+
+  const handleChangeTotalSteps = (nextSteps: number) => {
+    setTotalSteps(nextSteps);
+    setNotes((prev) => {
+      if (nextSteps < totalSteps) {
+        return prev
+          .filter((n) => n.step < nextSteps)
+          .map((n) => ({ ...n, durationSteps: Math.min(nextSteps - n.step, n.durationSteps) }));
+      }
+      return prev;
+    });
+    flashToast(`LEN ${nextSteps} ROWS (${nextSteps / 16} BARS)`);
+  };
+
   const handleImportMidi = async (file: File) => {
     try {
-      const imported = importMidiFromBuffer(await file.arrayBuffer(), 64);
+      const imported = importMidiFromBuffer(await file.arrayBuffer(), Math.max(128, totalSteps));
       pushHistory(notes);
       setBpm(Math.max(60, Math.min(220, imported.bpm)));
       setTotalSteps(imported.totalSteps);
@@ -399,6 +422,8 @@ export default function App() {
         title={title}
         bpm={bpm}
         onChangeBpm={setBpm}
+        totalSteps={totalSteps}
+        onChangeTotalSteps={handleChangeTotalSteps}
         rootPc={rootPc}
         onShiftRoot={handleShiftRoot}
         scaleId={scaleId}
@@ -491,6 +516,7 @@ export default function App() {
         progress={loadProgress}
         loadedModelId={loadedModelId}
         onLoadModel={handleLoadModel}
+        onClearCache={handleClearCache}
       />
     </div>
   );
