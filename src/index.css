@@ -1,0 +1,197 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --ft-bg: #2e3b52;
+    --ft-hi: #667da6;
+    --ft-lo: #121824;
+    --ft-deep: #000000;
+    --ft-sel: #49618a;
+    --chaos-lime: #ccff00;
+    --chaos-yellow: #ffe94a;
+    --chaos-magenta: #ff0055;
+    --chaos-cyan: #00f0ff;
+    --chaos-amber: #ff9900;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background: #000000;
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+  }
+}
+
+.font-pixel {
+  font-family: 'Silkscreen', 'JetBrains Mono', monospace;
+}
+
+/* Classic FastTracker II 3D beveled metal/slate panel */
+.ft-panel {
+  background: linear-gradient(180deg, #35445e 0%, #273347 100%);
+  border-top: 2px solid #6b84b0;
+  border-left: 2px solid #5a729c;
+  border-right: 2px solid #101622;
+  border-bottom: 2px solid #0b0f18;
+}
+
+/* Sunken pitch-black phosphor CRT well */
+.ft-well {
+  background: #000000;
+  border-top: 2px solid #0b0f18;
+  border-left: 2px solid #0f1521;
+  border-right: 2px solid #5b729c;
+  border-bottom: 2px solid #6c85b3;
+}
+
+/* Tactile beveled FT2 push button */
+.ft-btn {
+  background: linear-gradient(180deg, #435575 0%, #2f3d56 100%);
+  border-top: 2px solid #7d96c4;
+  border-left: 2px solid #6a82ad;
+  border-right: 2px solid #0e131e;
+  border-bottom: 2px solid #090d14;
+  color: #f4f7ff;
+  text-shadow: 1px 1px 0 #070a10;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  transition: filter 80ms;
+}
+
+.ft-btn:hover:not(:disabled) {
+  filter: brightness(1.16);
+}
+
+.ft-btn:active:not(:disabled),
+.ft-btn-down {
+  border-top: 2px solid #090d14;
+  border-left: 2px solid #0e131e;
+  border-right: 2px solid #6a82ad;
+  border-bottom: 2px solid #7d96c4;
+  background: #1f293c;
+  transform: translate(1px, 1px);
+}
+
+.ft-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+/* Futuriste Chaotic neon-charged FT2 buttons */
+.ft-btn-lime {
+  background: linear-gradient(180deg, #d6ff2e 0%, #98c700 100%);
+  border-top-color: #f1ff9e;
+  border-left-color: #e2ff66;
+  border-right-color: #364700;
+  border-bottom-color: #263300;
+  color: #050704;
+  text-shadow: none;
+}
+
+.ft-btn-magenta {
+  background: linear-gradient(180deg, #ff1e6b 0%, #b5003e 100%);
+  border-top-color: #ff8cb3;
+  border-left-color: #ff5c93;
+  border-right-color: #4d001a;
+  border-bottom-color: #330011;
+  color: #ffffff;
+}
+
+.ft-btn-cyan {
+  background: linear-gradient(180deg, #2df5ff 0%, #00a9b8 100%);
+  border-top-color: #a8fcff;
+  border-left-color: #6ef9ff;
+  border-right-color: #00454d;
+  border-bottom-color: #002e33;
+  color: #030a0c;
+  text-shadow: none;
+}
+
+.ft-btn-amber {
+  background: linear-gradient(180deg, #ffae26 0%, #c96f00 100%);
+  border-top-color: #ffd88a;
+  border-left-color: #ffc357;
+  border-right-color: #4d2900;
+  border-bottom-color: #331b00;
+  color: #0a0600;
+  text-shadow: none;
+}
+
+/* FT2 metallic active row highlight bar */
+.ft-cursor-bar {
+  background: linear-gradient(180deg, #5d78a6 0%, #3d5175 48%, #2e3e5c 100%);
+  box-shadow: inset 0 1px 0 #8fabdb, inset 0 -1px 0 #141c2b;
+}
+
+.ft-play-bar {
+  background: linear-gradient(180deg, #ccff00 0%, #86b300 100%);
+  box-shadow: 0 0 14px rgba(204, 255, 0, 0.55);
+}
+
+/* Subtle CRT scanline sheen */
+.crt-scan {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.028) 0px,
+    rgba(255, 255, 255, 0.028) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+@keyframes ftGlitch {
+  0%,
+  93%,
+  100% {
+    text-shadow: -1px 0 #ff0055, 1px 0 #00f0ff;
+    transform: translateX(0);
+  }
+  95% {
+    text-shadow: -3px 0 #ff0055, 3px 0 #ccff00;
+    transform: translateX(-2px);
+  }
+  97% {
+    text-shadow: 2px 0 #00f0ff, -2px 0 #ff0055;
+    transform: translateX(1px);
+  }
+}
+
+.ft-logo-glitch {
+  animation: ftGlitch 5s infinite;
+}
+
+/* Sharp retro scrollbars */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-track {
+  background: #141b29;
+  border: 1px solid #090d14;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #435575;
+  border-top: 2px solid #7d96c4;
+  border-left: 2px solid #6a82ad;
+  border-right: 2px solid #0e131e;
+  border-bottom: 2px solid #090d14;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #ccff00;
+}
