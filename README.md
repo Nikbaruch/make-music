@@ -1,12 +1,12 @@
 # KHAOS//FT2 — Monophonic AI Melody & Tracker
 
-Application web **100 % locale (0 clé API)** style **FastTracker II × Futuriste Chaotic**, déployable sur **Mac** (`npm run dev`) et **Vercel**.
+Application web style **FastTracker II × Futuriste Chaotic** déployable sur **Mac** (`npm run dev`) et **Vercel**.
 
-## Moteur Hybride Monophonique
-- **Thèmes connus exacts** : Tetris, Stranger Things, Lettre à Élise, Bach Toccata, Axel F, Imperial March, Bella Ciao, Sandstorm, Daft Punk Aerodynamic, Popcorn, Marche Turque, Canon en Ré, Satie… adaptés en **monophonique strict** et transposables à la volée.
-- **LLM local WebGPU (`@mlc-ai/web-llm`)** : `Qwen2.5 1.5B` / `Qwen2.5 3B` / `Llama 3.2 1B` tournant dans le navigateur (cache local, 0 clé API) pour tout prompt libre, morceau connu hors base, basse, voix ou variation.
-- **Extracteur Monophonique `.MID` (Skyline)** : importe n'importe quel fichier `.mid` polyphonique et isole automatiquement la mélodie principale (1 note à la fois) + la basse.
-- **Export** : `.MID` multi-pistes, `.CSV` tableur, vue Piano Roll & Tracker ASCII.
+## Moteur IA (OpenRouter + Notation ABC)
+- **OpenRouter API** : entre ta clé `sk-or-v1-...` dans **`API KEY`** (stockée uniquement dans `localStorage`, jamais envoyée ailleurs) et choisis ton modèle (`Claude Sonnet 4.5`, `Gemini 2.5 Pro / Flash`, `GPT-4o`, `DeepSeek` ou tout ID OpenRouter personnalisé).
+- **Mode local Ollama / `llama.cpp`** inclus (ex. `ChatMusician` sur `http://localhost:11434/v1`).
+- **Notation ABC native** : le modèle compose/transcrit en ABC strictement monophonique (mélodies connues, basse, contre-chant, variations), éditable directement dans `RAW → ABC`.
+- **Thèmes connus 1-clic + Extracteur Mono `.MID` (Skyline)** : import de n'importe quel `.mid` réduit en monophonique, longueur `LEN` de **32 à 256 lignes**, export **`.MID`** et **`.CSV`**.
 
 ## Lancer en local (Mac)
 ```bash
@@ -14,7 +14,4 @@ npm install
 npm run dev
 ```
 
-## Déployer sur Vercel
-```bash
-npx vercel
-```
+*(Optionnel : tu peux aussi mettre `VITE_OPENROUTER_API_KEY=sk-or-v1-...` dans `.env.local`.)*

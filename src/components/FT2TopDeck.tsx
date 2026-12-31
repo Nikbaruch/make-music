@@ -38,7 +38,8 @@ interface FT2TopDeckProps {
   viewMode: TrackerViewMode;
   onCycleViewMode: () => void;
   engineStatus: EngineStatus;
-  loadedModelLabel: string | null;
+  aiConfigured: boolean;
+  aiBadgeLabel: string;
 }
 
 const ROLES: TrackRole[] = ['melody', 'bass', 'voice'];
@@ -71,7 +72,8 @@ export const FT2TopDeck: React.FC<FT2TopDeckProps> = ({
   viewMode,
   onCycleViewMode,
   engineStatus,
-  loadedModelLabel,
+  aiConfigured,
+  aiBadgeLabel,
 }) => {
   const scopeRef = useRef<HTMLCanvasElement | null>(null);
   const midiInputRef = useRef<HTMLInputElement | null>(null);
@@ -113,7 +115,6 @@ export const FT2TopDeck: React.FC<FT2TopDeckProps> = ({
         ? VOICE_INSTRUMENTS
         : LEAD_INSTRUMENTS;
 
-  const modelReady = engineStatus === 'ready';
   const isBusy = engineStatus === 'loading' || engineStatus === 'generating';
 
   return (
@@ -258,15 +259,16 @@ export const FT2TopDeck: React.FC<FT2TopDeckProps> = ({
       <div className="flex items-center gap-1">
         <button
           onClick={onOpenVault}
-          className={`ft-btn h-7 px-2.5 text-[10px] font-bold uppercase ${
-            modelReady
-              ? 'ft-btn-cyan'
-              : isBusy
-                ? 'ft-btn-amber animate-pulse'
-                : 'text-[#ccff00]'
+          title="Configurer OpenRouter API / Modèle"
+          className={`ft-btn h-7 px-2.5 text-[10px] font-bold uppercase max-w-[150px] truncate ${
+            isBusy
+              ? 'ft-btn-amber animate-pulse'
+              : aiConfigured
+                ? 'ft-btn-cyan'
+                : 'ft-btn-magenta'
           }`}
         >
-          {modelReady ? `AI:${loadedModelLabel ?? 'OK'}` : isBusy ? 'AI...' : 'LOAD AI'}
+          {isBusy ? 'AI...' : aiConfigured ? aiBadgeLabel : 'API KEY'}
         </button>
 
         <button

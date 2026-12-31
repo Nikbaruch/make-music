@@ -28,6 +28,7 @@ interface TrackerGridProps {
   onDeleteCellNote: (role: TrackRole, step: number) => void;
   onTransposeCell: (role: TrackRole, step: number, deltaSemitones: number) => void;
   onResizeCellDuration: (role: TrackRole, step: number, deltaSteps: number) => void;
+  onApplyAbc: (abcText: string) => void;
 }
 
 const LANES: TrackRole[] = ['melody', 'bass', 'voice'];
@@ -55,12 +56,14 @@ export const TrackerGrid: React.FC<TrackerGridProps> = ({
   onDeleteCellNote,
   onTransposeCell,
   onResizeCellDuration,
+  onApplyAbc,
 }) => {
   const [selectedStep, setSelectedStep] = useState(0);
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState('');
   const [punchOctave, setPunchOctave] = useState(4);
   const [rawFormat, setRawFormat] = useState<'abc' | 'ascii' | 'csv' | 'tsv'>('abc');
+  const [abcDraft, setAbcDraft] = useState('');
   const activeRowRef = useRef<HTMLTableRowElement | null>(null);
 
   const noteMap = useMemo(() => {
@@ -160,6 +163,12 @@ export const TrackerGrid: React.FC<TrackerGridProps> = ({
     if (rawFormat === 'tsv') return exportTrackerTable(notes, totalSteps, tracks, bpm, '\t');
     return exportTrackerASCII(notes, totalSteps, tracks, bpm);
   }, [view, rawFormat, notes, totalSteps, tracks, bpm, rootPc, scaleId, selectedRole]);
+
+  useEffect(() => {
+    if (view === 'raw' && rawFormat === 'abc') {
+      setAbcDraft(rawText);
+    }
+  }, [view, rawFormat, rawText]);
 
   const scalePcs = useMemo(() => getScalePitchClasses(rootPc, scaleId), [rootPc, scaleId]);
 
@@ -461,23 +470,36 @@ export const TrackerGrid: React.FC<TrackerGridProps> = ({
 
       {view === 'raw' && (
         <div className="flex-1 flex flex-col p-1.5 gap-1.5 bg-[#0a0f18]">
-          <div className="flex items-center gap-1">
-            {(['abc', 'ascii', 'csv', 'tsv'] as const).map((fmt) => (
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1">
+              {(['abc', 'ascii', 'csv', 'tsv'] as const).map((fmt) => (
+                <button
+                  key={fmt}
+                  onClick={() => setRawFormat(fmt)}
+                  className={`ft-btn px-2.5 h-6 text-[10px] font-bold uppercase ${
+                    rawFormat === fmt ? 'ft-btn-lime ft-btn-down' : ''
+                  }`}
+                >
+                  {fmt}
+                </button>
+              ))}
+            </div>
+            {rawFormat === 'abc' && (
               <button
-                key={fmt}
-                onClick={() => setRawFormat(fmt)}
-                className={`ft-btn px-2.5 h-6 text-[10px] font-bold uppercase ${
-                  rawFormat === fmt ? 'ft-btn-lime ft-btn-down' : ''
-                }`}
+                onClick={() => onApplyAbc(abcDraft)}
+                className="ft-btn ft-btn-cyan px-3 h-6 text-[10px] font-bold uppercase"
               >
-                {fmt}
+                APPLY ABC → {tracks[selectedRole].shortLabel}
               </button>
-            ))}
+            )}
           </div>
           <textarea
-            readOnly
-            value={rawText}
-            className="flex-1 w-full ft-well p-2 text-[11px] text-[#ccff00] leading-tight resize-none focus:outline-none select-text"
+            readOnly={rawFormat !== 'abc'}
+            value={rawFormat === 'abc' ? abcDraft : rawText}
+            onChange={(e) => {
+              if (rawFormat === 'abc') setAbcDraft(e.target.value);
+            }}
+            className="flex-1 w-full ft-well p-2 text-[12px] text-[#ccff00] leading-relaxed resize-none focus:outline-none select-text"
           />
         </div>
       )}

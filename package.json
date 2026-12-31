@@ -1,7 +1,7 @@
 {
   "name": "khaos-ft2-midi",
   "private": true,
-  "version": "2.0.0",
+  "version": "3.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@mlc-ai/web-llm": "^0.2.79",
     "@tonejs/midi": "^2.0.28",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

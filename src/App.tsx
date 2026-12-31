@@ -3,6 +3,7 @@ import { FT2TopDeck, TrackerViewMode } from './components/FT2TopDeck';
 import { ModelVaultPanel } from './components/ModelVaultPanel';
 import { PromptBar } from './components/PromptBar';
 import { TrackerGrid } from './components/TrackerGrid';
+import { parseAbcToNotes } from './lib/abcCodec';
 import { FAMOUS_MELODIES, renderFamousMelody } from './lib/famousMelodies';
 import {
   exportNotesToMidiBytes,
@@ -23,14 +24,16 @@ import {
   NOTE_NAMES,
   SCALES,
 } from './lib/musicTheory';
-import { parseMusicPrompt } from './lib/promptParser';
-import { synthEngine } from './lib/synthEngine';
 import {
   clearBrowserModelCache,
-  composeWithWebLLM,
-  loadWebLLMModel,
-  WEBLLM_PRESETS,
-} from './lib/webllmClient';
+  composeWithOpenRouter,
+  isConfigReady,
+  loadOpenRouterConfig,
+  type OpenRouterConfig,
+  saveOpenRouterConfig,
+} from './lib/openRouterClient';
+import { parseMusicPrompt } from './lib/promptParser';
+import { synthEngine } from './lib/synthEngine';
 import type {
   EngineStatus,
   GenerationMode,
@@ -42,7 +45,13 @@ import type {
 
 const SCALE_LIST = Object.keys(SCALES) as ScaleId[];
 
-function createStarterSong(): { notes: NoteEvent[]; bpm: number; rootPc: number; scaleId: ScaleId; title: string } {
+function createStarterSong(): {
+  notes: NoteEvent[];
+  bpm: number;
+  rootPc: number;
+  scaleId: ScaleId;
+  title: string;
+} {
   const tetris = FAMOUS_MELODIES[0];
   const mel = renderFamousMelody(tetris, tetris.rootPc, 64);
   const bas = matchBassToMelody({
@@ -74,7 +83,7 @@ export default function App() {
 
   const [tracks, setTracks] = useState<Record<TrackRole, TrackConfig>>({
     ...DEFAULT_TRACKS,
-    melody: { ...DEFAULT_TRACKS.melody, program: 80 }, // 8-bit Square for Tetris
+    melody: { ...DEFAULT_TRACKS.melody, program: 80 },
   });
   const [selectedRole, setSelectedRole] = useState<TrackRole>('melody');
   const [notes, setNotes] = useState<NoteEvent[]>(starter.current.notes);
@@ -86,16 +95,16 @@ export default function App() {
   const [vaultOpen, setVaultOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  // WebLLM state
-  const [engineStatus, setEngineStatus] = useState<EngineStatus>('unloaded');
-  const [statusText, setStatusText] = useState('Prêt à charger un LLM local WebGPU');
-  const [loadProgress, setLoadProgress] = useState(0);
-  const [loadedModelId, setLoadedModelId] = useState<string | null>(null);
+  const [orConfig, setOrConfig] = useState<OpenRouterConfig>(() => loadOpenRouterConfig());
+  const [engineStatus, setEngineStatus] = useState<EngineStatus>('ready');
   const variationCounterRef = useRef(1);
+
+  const aiConfigured = isConfigReady(orConfig);
+  const aiBadgeLabel = orConfig.model.split('/').pop()?.slice(0, 14) || 'AI';
 
   const flashToast = useCallback((msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast((c) => (c === msg ? null : c)), 2400);
+    window.setTimeout(() => setToast((c) => (c === msg ? null : c)), 3000);
   }, []);
 
   const pushHistory = useCallback((snap: NoteEvent[]) => {
@@ -133,34 +142,37 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  // Shifting KEY transposes the entire monophonic pattern cleanly!
   const handleShiftRoot = (delta: 1 | -1) => {
     setRootPc((prev) => (prev + delta + 12) % 12);
     setNotes((prev) => transposeTrackNotes(prev, 'all', delta));
   };
 
-  const handleLoadModel = async (modelId: string) => {
-    setEngineStatus('loading');
-    setLoadProgress(2);
-    setStatusText(`Chargement ${modelId}...`);
-    try {
-      await loadWebLLMModel(modelId, (pct, txt) => {
-        setLoadProgress(pct);
-        setStatusText(txt);
-      });
-      setLoadedModelId(modelId);
-      setEngineStatus('ready');
-      setStatusText(`Prêt · ${modelId}`);
-      flashToast('AI WEBGPU READY');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setEngineStatus('error');
-      setStatusText(msg);
-      flashToast(`ERR: ${msg}`);
-    }
+  const handleSaveConfig = (next: OpenRouterConfig) => {
+    setOrConfig(next);
+    saveOpenRouterConfig(next);
+    flashToast(`AI: ${next.model}`);
+  };
+
+  const handleClearCache = async () => {
+    await clearBrowserModelCache();
+    flashToast('ANCIEN CACHE VIDÉ');
+  };
+
+  const handleChangeTotalSteps = (nextSteps: number) => {
+    setTotalSteps(nextSteps);
+    setNotes((prev) => {
+      if (nextSteps < totalSteps) {
+        return prev
+          .filter((n) => n.step < nextSteps)
+          .map((n) => ({ ...n, durationSteps: Math.min(nextSteps - n.step, n.durationSteps) }));
+      }
+      return prev;
+    });
+    flashToast(`LEN ${nextSteps} ROWS (${nextSteps / 16} BARS)`);
   };
 
   const handleRun = async (overrideMode?: GenerationMode, overridePrompt?: string) => {
+    const isPresetClick = overridePrompt !== undefined;
     const text = (overridePrompt ?? prompt).trim();
     const parsed = parseMusicPrompt(text);
     const mode: GenerationMode = overrideMode ?? parsed.mode ?? 'melody';
@@ -173,8 +185,7 @@ export default function App() {
     setRootPc(nextRoot);
     setScaleId(nextScale);
 
-    // Apply requested or song-default instrument cleanly
-    if (parsed.programs || parsed.famousSong) {
+    if (parsed.programs || (isPresetClick && parsed.famousSong)) {
       setTracks((prev) => ({
         melody: {
           ...prev.melody,
@@ -189,10 +200,11 @@ export default function App() {
 
     pushHistory(notes);
     const currentMelody = notes.filter((n) => n.track === 'melody');
+    const currentBass = notes.filter((n) => n.track === 'bass');
     const seed = Date.now() & 0xfffff;
 
-    // 1) Famous Song exact monophonic hit!
-    if (mode === 'melody' && parsed.famousSong) {
+    // 1) Instant exact built-in theme when clicking a 1-click preset button (or when offline without API key)
+    if (mode === 'melody' && parsed.famousSong && (isPresetClick || !aiConfigured)) {
       const mel = renderFamousMelody(parsed.famousSong, nextRoot, totalSteps);
       const bas = matchBassToMelody({
         melody: mel,
@@ -208,54 +220,62 @@ export default function App() {
       return;
     }
 
-    // 2) WebLLM Local AI (when loaded) for open-ended songs, styles, bass, voice, variations
-    if (engineStatus === 'ready') {
+    // 2) OpenRouter / Local OpenAI-compatible API (ABC notation!)
+    if (aiConfigured) {
       setEngineStatus('generating');
       try {
-        const llmRes = await composeWithWebLLM({
+        const aiRes = await composeWithOpenRouter(orConfig, {
           prompt: text || `${NOTE_NAMES[nextRoot]} ${SCALES[nextScale].label}`,
           mode,
           rootPc: nextRoot,
           scaleId: nextScale,
           bpm: nextBpm,
           totalSteps,
+          explicitKeyRequested: parsed.rootPc !== undefined || parsed.scaleId !== undefined,
+          explicitBpmRequested: parsed.bpm !== undefined,
           existingMelody: currentMelody,
+          existingBass: currentBass,
         });
 
         setEngineStatus('ready');
 
-        if (llmRes && llmRes.notes.length >= 4) {
-          if (llmRes.bpm && !parsed.bpm) setBpm(llmRes.bpm);
-          if (mode === 'melody') {
-            const bas = matchBassToMelody({
-              melody: llmRes.notes,
-              rootPc: nextRoot,
-              scaleId: nextScale,
-              totalSteps,
-              seed,
-              style: parsed.style,
-            });
-            setNotes([...llmRes.notes, ...bas]);
-            if (llmRes.title) setTitle(llmRes.title);
-          } else if (mode === 'match_bass') {
-            setNotes([...notes.filter((n) => n.track !== 'bass'), ...llmRes.notes]);
-          } else if (mode === 'match_voice') {
-            setNotes([...notes.filter((n) => n.track !== 'voice'), ...llmRes.notes]);
-          } else {
-            setNotes([...notes.filter((n) => n.track !== 'melody'), ...llmRes.notes]);
-          }
-          flashToast(`AI·ABC · ${llmRes.title ?? mode.toUpperCase()} (${llmRes.notes.length}N)`);
-          return;
+        const finalBpm = parsed.bpm ?? aiRes.bpm ?? nextBpm;
+        const finalRoot = parsed.rootPc ?? aiRes.rootPc ?? nextRoot;
+        const finalScale = parsed.scaleId ?? aiRes.scaleId ?? nextScale;
+        setBpm(finalBpm);
+        setRootPc(finalRoot);
+        setScaleId(finalScale);
+
+        if (mode === 'melody') {
+          const autoBass = matchBassToMelody({
+            melody: aiRes.notes,
+            rootPc: finalRoot,
+            scaleId: finalScale,
+            totalSteps,
+            seed,
+            style: parsed.style,
+          });
+          setNotes([...aiRes.notes, ...autoBass]);
+          if (aiRes.title) setTitle(aiRes.title);
+        } else if (mode === 'match_bass') {
+          setNotes([...notes.filter((n) => n.track !== 'bass'), ...aiRes.notes]);
+        } else if (mode === 'match_voice') {
+          setNotes([...notes.filter((n) => n.track !== 'voice'), ...aiRes.notes]);
+        } else {
+          setNotes([...notes.filter((n) => n.track !== 'melody'), ...aiRes.notes]);
         }
-        flashToast('AI ABC VIDE → FALLBACK MONO');
+
+        flashToast(`AI·ABC · ${aiRes.title ?? mode.toUpperCase()} (${aiRes.notes.length}N)`);
+        return;
       } catch (err) {
         setEngineStatus('ready');
-        console.warn('[WebLLM] fallback to structured mono engine:', err);
-        flashToast('AI ERR → FALLBACK MONO');
+        const msg = err instanceof Error ? err.message : String(err);
+        flashToast(`ERR API: ${msg}`);
+        return;
       }
     }
 
-    // 3) Clean Structured Monophonic Engine (instant, musical, never chaotic!)
+    // 3) Offline fallback if no API key configured yet
     if (mode === 'melody') {
       const mel = composeStructuredMelody({
         rootPc: nextRoot,
@@ -274,7 +294,7 @@ export default function App() {
       });
       setNotes([...mel, ...bas]);
       setTitle(text ? text.slice(0, 26) : `${NOTE_NAMES[nextRoot]} ${SCALES[nextScale].shortLabel}`);
-      flashToast(`MONO ${NOTE_NAMES[nextRoot]} ${SCALES[nextScale].shortLabel}`);
+      flashToast('OFFLINE MONO (CLIQUE API KEY POUR OPENROUTER)');
     } else if (mode === 'match_bass') {
       const mel =
         currentMelody.length > 0
@@ -316,6 +336,26 @@ export default function App() {
       setNotes([...notes.filter((n) => n.track !== 'melody'), ...vari]);
       flashToast(`VARIATION #${variationCounterRef.current}`);
     }
+  };
+
+  const handleApplyAbc = (abcText: string) => {
+    const parsed = parseAbcToNotes(abcText, {
+      trackRole: selectedRole,
+      totalSteps,
+      fallbackRootPc: rootPc,
+      fallbackScaleId: scaleId,
+    });
+    if (parsed.notes.length === 0) {
+      flashToast('ABC INVALIDE');
+      return;
+    }
+    pushHistory(notes);
+    setNotes((prev) => [...prev.filter((n) => n.track !== selectedRole), ...parsed.notes]);
+    if (parsed.bpm) setBpm(parsed.bpm);
+    if (parsed.rootPc !== undefined) setRootPc(parsed.rootPc);
+    if (parsed.scaleId) setScaleId(parsed.scaleId);
+    setViewMode('tracker');
+    flashToast(`ABC APPLIQUÉ (${parsed.notes.length}N)`);
   };
 
   const handleSetCellNote = (role: TrackRole, step: number, pitch: number, durationSteps = 2) => {
@@ -368,28 +408,6 @@ export default function App() {
     });
   };
 
-  const handleClearCache = async () => {
-    await clearBrowserModelCache();
-    setLoadedModelId(null);
-    setEngineStatus('unloaded');
-    setLoadProgress(0);
-    setStatusText('Cache vidé · Prêt à charger un modèle');
-    flashToast('CACHE VIDÉ');
-  };
-
-  const handleChangeTotalSteps = (nextSteps: number) => {
-    setTotalSteps(nextSteps);
-    setNotes((prev) => {
-      if (nextSteps < totalSteps) {
-        return prev
-          .filter((n) => n.step < nextSteps)
-          .map((n) => ({ ...n, durationSteps: Math.min(nextSteps - n.step, n.durationSteps) }));
-      }
-      return prev;
-    });
-    flashToast(`LEN ${nextSteps} ROWS (${nextSteps / 16} BARS)`);
-  };
-
   const handleImportMidi = async (file: File) => {
     try {
       const imported = importMidiFromBuffer(await file.arrayBuffer(), Math.max(128, totalSteps));
@@ -414,9 +432,6 @@ export default function App() {
     a.remove();
     URL.revokeObjectURL(u);
   };
-
-  const loadedModelLabel =
-    WEBLLM_PRESETS.find((p) => p.id === loadedModelId)?.label.replace('Qwen2.5 ', 'Q') ?? null;
 
   return (
     <div className="h-screen w-screen overflow-hidden flex flex-col bg-black">
@@ -476,7 +491,8 @@ export default function App() {
           )
         }
         engineStatus={engineStatus}
-        loadedModelLabel={loadedModelLabel}
+        aiConfigured={aiConfigured}
+        aiBadgeLabel={aiBadgeLabel}
       />
 
       <PromptBar
@@ -502,6 +518,7 @@ export default function App() {
         onDeleteCellNote={handleDeleteCellNote}
         onTransposeCell={handleTransposeCell}
         onResizeCellDuration={handleResizeCellDuration}
+        onApplyAbc={handleApplyAbc}
       />
 
       {toast && (
@@ -513,11 +530,8 @@ export default function App() {
       <ModelVaultPanel
         open={vaultOpen}
         onClose={() => setVaultOpen(false)}
-        status={engineStatus}
-        statusText={statusText}
-        progress={loadProgress}
-        loadedModelId={loadedModelId}
-        onLoadModel={handleLoadModel}
+        config={orConfig}
+        onSaveConfig={handleSaveConfig}
         onClearCache={handleClearCache}
       />
     </div>
